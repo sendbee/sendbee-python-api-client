@@ -93,12 +93,30 @@ class Conversation(Model):
     )
 
 
+class MessageMember(Model):
+    """Data model for who sent an outbound message"""
+
+    _id = TextField(
+        index='id',
+        desc='Team member UUID, None for sender types or deleted members'
+    )
+    _name = TextField(
+        index='name',
+        desc='Member name, or sender type '
+             '(broadcast, bot, flow, api, front, zapier)'
+    )
+
+
 class Message(Model):
     """Data model for messages"""
 
+    _id = TextField(index='id', desc='Message ID')
     _body = TextField(index='body', desc='Message body')
     _media_type = TextField(index='media_type', desc='Message media type')
     _media_url = TextField(index='media_url', desc='Media URL')
     _status = TextField(index='status', desc='Message status')
     _direction = TextField(index='direction', desc='Message direction')
     _sent_at = RealNumberField(index='sent_at', desc='Message sent at')
+    _member = ModelField(
+        MessageMember, index='member', desc='Who sent the message'
+    )
