@@ -2,6 +2,10 @@
 
 from sendbee_api.models import Model, Meta, ServerMessage
 from sendbee_api.fields import TextField, NumberField, ModelField
+from sendbee_api.conversations.models import (
+    Conversation, ConversationContact, ConversationLastMessage,
+    Message, MessageMember,
+)
 
 
 class _Tag(Model):
@@ -58,6 +62,14 @@ def test_process_recurses_into_model_field_when_value_is_dict():
     assert wrapper.tag.name == "vip"
 
 
+def test_process_sets_model_field_to_none_when_key_is_missing():
+    """A ModelField whose key is absent becomes None, like a plain Field."""
+    [wrapper] = _Wrapper.process([{"label": "x"}])
+
+    assert wrapper.label == "x"
+    assert wrapper.tag is None
+
+
 def test_process_sets_attribute_to_none_when_source_value_is_none():
     """A None field value is preserved as None on the instance."""
     [contact] = _Contact.process([{"id": "c1", "name": None, "tags": []}])
@@ -97,3 +109,128 @@ def test_server_message_exposes_message_field():
     [sm] = ServerMessage.process([{"message": "deleted"}])
 
     assert sm.message == "deleted"
+
+
+MEMBER_UUID = "5d3a2f6e-8c1b-4b7a-9e0f-1a2b3c4d5e6f"
+
+
+def _outbound(**extra):
+    message = {
+        "id": "m1",
+        "body": "Hello",
+        "media_type": "text",
+        "media_url": None,
+        "status": "sent",
+        "direction": "outbound",
+        "sent_at": 1764590400.0,
+    }
+    message.update(extra)
+    return message
+
+
+def test_message_member_is_parsed_when_sent_by_team_member():
+    """A member dict maps to a MessageMember with id and name."""
+    [message] = Message.process([
+        _outbound(member={"id": MEMBER_UUID, "name": "Jane Doe"})
+    ])
+
+    assert isinstance(message.member, MessageMember)
+    assert message.member.id == MEMBER_UUID
+    assert message.member.name == "Jane Doe"
+
+
+def test_message_member_id_is_none_for_sender_type():
+    """Sender types carry a name but a null id, which stays None."""
+    [message] = Message.process([
+        _outbound(member={"id": None, "name": "broadcast"})
+    ])
+
+    assert isinstance(message.member, MessageMember)
+    assert message.member.id is None
+    assert message.member.name == "broadcast"
+
+
+def test_message_member_is_none_when_member_is_null():
+    """`"member": null` (unknown sender) maps to None, not a model."""
+    [message] = Message.process([_outbound(member=None)])
+
+    assert message.member is None
+    assert message.body == "Hello"
+
+
+def test_message_member_is_none_when_key_is_missing():
+    """Inbound messages have no `member` key; parsing must not raise."""
+    inbound = _outbound(direction="inbound")
+    [message] = Message.process([inbound])
+
+    assert message.member is None
+    assert message.direction == "inbound"
+    assert message.body == "Hello"
+
+
+def test_message_exposes_id():
+    """The message ID the API returns is exposed as `message.id`."""
+    [message] = Message.process([_outbound()])
+
+    assert message.id == "m1"
+
+
+def test_message_member_does_not_leak_between_messages_on_one_page():
+    """Each message on a page gets its own member, or None."""
+    messages = Message.process([
+        _outbound(id="m1", member={"id": MEMBER_UUID, "name": "Jane Doe"}),
+        _outbound(id="m2", direction="inbound"),
+        _outbound(id="m3", member=None),
+        _outbound(id="m4", member={"id": None, "name": "api"}),
+    ])
+
+    assert [m.id for m in messages] == ["m1", "m2", "m3", "m4"]
+    assert messages[0].member.name == "Jane Doe"
+    assert messages[1].member is None
+    assert messages[2].member is None
+    assert messages[3].member.id is None
+    assert messages[3].member.name == "api"
+
+
+def _conversation(**extra):
+    conversation = {
+        "id": "c1",
+        "folder": "open",
+        "chatbot_active": True,
+        "platform": "whatsapp",
+        "created_at": "2026-12-01 10:00:00",
+        "last_message": {
+            "direction": "inbound",
+            "status": "received",
+            "inbound_sent_at": "2026-12-01 10:00:00",
+            "outbound_sent_at": None,
+        },
+        "contact": {
+            "id": "ct1",
+            "name": "Alice",
+            "phone": "+385991234567",
+        },
+    }
+    conversation.update(extra)
+    return conversation
+
+
+def test_conversation_nested_models_unchanged_when_present():
+    """Existing nested dict fields still map to their nested models."""
+    [conversation] = Conversation.process([_conversation()])
+
+    assert isinstance(conversation.contact, ConversationContact)
+    assert conversation.contact.id == "ct1"
+    assert conversation.contact.name == "Alice"
+    assert conversation.contact.phone == "+385991234567"
+    assert isinstance(conversation.last_message, ConversationLastMessage)
+    assert conversation.last_message.direction == "inbound"
+    assert conversation.last_message.status == "received"
+
+
+def test_null_nested_model_does_not_inherit_previous_model_field_value():
+    """A null nested field is None, not the previous ModelField's model."""
+    [conversation] = Conversation.process([_conversation(contact=None)])
+
+    assert conversation.contact is None
+    assert conversation.last_message.direction == "inbound"

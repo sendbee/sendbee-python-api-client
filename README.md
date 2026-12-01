@@ -344,13 +344,30 @@ for conversation in conversations:
 messages = api.messages(conversation_id='...', [page=...])
 
 for message in messages:
+    message.id
     message.body
     message.media_type
     message.media_url
     message.status
     message.direction
     message.sent_at
+
+    # who sent an outbound message (see table below)
+    if message.member is not None:
+        message.member.id    # team member UUID, or None
+        message.member.name  # member name, or sender type e.g. 'broadcast'
 ```
+
+`message.member` tells you who sent an outbound message:  
+
+| `message.member` | Meaning |
+| --- | --- |
+| `id` = UUID, `name` = member name | Sent by a team member or AI assistant. `id` is the same member ID that [Fetch team members](#fetch-team-members) (`api.members()`) returns and that `agent_id` accepts when sending. `id` is `None` if the member no longer exists; `name` is still set. |
+| `id` = `None`, `name` = `broadcast`, `bot`, `flow`, `api`, `front` or `zapier` | Sent by that sender type. Messages sent through the API show `api`, even when `agent_id` was set. |
+| `None` | Outbound message whose sender is not known. Inbound messages and activity rows (assignments etc.) don't carry `member`, so it is `None` for them too. |
+
+The `message.sent` [webhook](#subscribe-webhook) payload carries the same `member`
+field. See the [documentation](https://developer.ainumber.com/#message-member).  
 
 ### <a href='#fetch-message-templates'>Fetch message templates</a>
 

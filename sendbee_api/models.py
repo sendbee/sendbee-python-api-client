@@ -41,17 +41,24 @@ class Model:
 
                 if isinstance(property_object, ModelField):
 
+                    # missing key or null value becomes None,
+                    # same as plain Fields (see Field.convert_item)
+                    try:
+                        value = item[property_object.index]
+                    except (KeyError, IndexError):
+                        value = None
+
                     # recursion:
                     # if the instance of the field class is ModeClass
                     # run process on that model with only a portion of data
-                    if isinstance(item[property_object.index], list):
+                    if isinstance(value, list):
+                        models = property_object.model_cls.process(value)
+                    elif isinstance(value, dict):
                         models = property_object.model_cls.process(
-                            item[property_object.index]
-                        )
-                    elif isinstance(item[property_object.index], dict):
-                        models = property_object.model_cls.process(
-                            [item[property_object.index]]
+                            [value]
                         )[0]
+                    else:
+                        models = None
 
                     setattr(model_object, model_property[1:], models)
 
